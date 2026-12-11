@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>NULL-NUMBER</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;width:100%;background:#000;color:#eee}
+body{padding:0;font-family:"DejaVu Sans Mono","Liberation Mono","Courier New",monospace;font-size:14px;line-height:1.5}
+#terminal{width:100%;min-height:100vh;padding:0;margin:0}
+#output{white-space:pre-wrap;overflow-wrap:anywhere}
+.input-line{display:flex;align-items:baseline;gap:8px;width:100%}
+.prompt{white-space:nowrap;color:#fff}
+#command{flex:1;min-width:0;border:0;outline:0;padding:0;margin:0;background:transparent;color:#fff;caret-color:#fff;font:inherit}
+#command::placeholder{color:#666}
+.muted{color:#999}.error{color:#bbb}.success{color:#fff}
+@media(max-width:520px){body{font-size:12px}.prompt{font-size:11px}}
+</style>
+</head>
+<body>
+<main id="terminal">
+<div id="output" aria-live="polite"></div>
+<form class="input-line" id="form" autocomplete="off">
+<span class="prompt">guest@null-number:~$</span>
+<input id="command" aria-label="comando" autocomplete="off" autocapitalize="off" spellcheck="false" autofocus>
+</form>
+</main>
+<script>
+(() => {
+  const output = document.getElementById('output');
+  const input = document.getElementById('command');
+  const form = document.getElementById('form');
+  const RECORD_KEY = 'null_number_records_v3';
+  let secret = null, attempts = 0, active = false, startedAt = 0, loading = true;
+
+  function line(text = '', cls = '') {
+    const node = document.createElement('div');
+    if (cls) node.className = cls;
+    node.textContent = text;
+    output.appendChild(node);
+    window.scrollTo(0, document.body.scrollHeight);
+  }
+  function records() {
+    try { return JSON.parse(localStorage.getItem(RECORD_KEY) || '[]'); }
+    catch (_) { return []; }
+  }
+  function saveRecord(record) {
+    const list = records();
+    list.push(record);
+    list.sort((a,b) => a.attempts-b.attempts || a.seconds-b.seconds);
+    localStorage.setItem(RECORD_KEY, JSON.stringify(list.slice(0,10)));
+  }
+  function showRecords() {
+    line('');
+    line('=== RECORDS ===');
+    const list = records();
+    if (!list.length) { line('Todavía no hay records guardados.'); return; }
+    line('POS  INTENTOS  TIEMPO  FECHA');
+    line('---  --------  ------  ----------');
+    list.forEach((r,i) => line(String(i+1).padEnd(5)+String(r.attempts).padEnd(10)+String(r.seconds+'s').padEnd(8)+r.date));
+  }
+  function help() {
+    line('COMANDOS DISPONIBLES');
+    line('  start       iniciar una partida');
+    line('  N           probar un número del 1 al 100, por ejemplo: 50');
+    line('  hint        recibir una pista (cuenta como intento)');
+    line('  records     consultar los 10 mejores resultados');
+    line('  reset       cancelar la partida actual');
+    line('  clear       limpiar la terminal');
+    line('  help        mostrar esta lista');
+  }
+  function start() {
+    secret = Math.floor(Math.random()*100)+1;
+    attempts = 0; active = true; startedAt = Date.now();
+    line('');
+    line('[ partida iniciada ]','success');
+    line('He elegido un número entre 1 y 100.');
+    line('Intenta encontrarlo con el menor número de intentos posible.');
+    line('Escribe directamente un número para probar.');
+  }
+  function finish() {
+    const seconds = Math.max(1,Math.round((Date.now()-startedAt)/1000));
+    active = false;
+    saveRecord({attempts,seconds,date:new Date().toLocaleDateString('es-ES')});
+    line('');
+    line('================================');
+    line('           VICTORIA');
+    line('================================');
+    line('Número correcto: '+secret);
+    line('Intentos: '+attempts);
+    line('Tiempo: '+seconds+' segundos');
+    line('Resultado guardado en records.');
+    line('Escribe start para jugar otra vez.');
+  }
+  function guess(value) {
+    if (!active) { line('No hay ninguna partida activa. Escribe start.','error'); return; }
+    const number = Number(value);
+    if (!Number.isInteger(number) || number<1 || number>100) {
+      line('Introduce un número entero entre 1 y 100.','error'); return;
+    }
+    attempts++;
+    if (number===secret) { line('> '+number+' — CORRECTO','success'); finish(); }
+    else if (number<secret) {
+      line('> '+number+' — demasiado pequeño, el número es MAYOR');
+      line('Intentos: '+attempts,'muted');
+    } else {
+      line('> '+number+' — demasiado grande, el número es MENOR');
+      line('Intentos: '+attempts,'muted');
+    }
+  }
+  function run(raw) {
+    const value = raw.trim();
+    if (!value) return;
+    line('guest@null-number:~$ '+value);
+    // Un número escrito solo se interpreta como intento, nunca como comando.
+    if (/^\d+$/.test(value)) { guess(value); return; }
+    const [cmd] = value.split(/\s+/);
+    switch (cmd.toLowerCase()) {
+      case 'help': case '?': help(); break;
+      case 'start': start(); break;
+      case 'records': case 'record': showRecords(); break;
+      case 'hint':
+        if (!active) line('Primero inicia una partida con start.','error');
+        else { attempts++; line('PISTA: el número secreto es '+(secret%2===0?'PAR':'IMPAR')+'.'); line('La pista cuenta como un intento. Total: '+attempts,'muted'); }
+        break;
+      case 'reset': active=false; secret=null; line('Partida cancelada. Escribe start para comenzar otra.'); break;
+      case 'clear': output.textContent=''; break;
+      default: line('Comando no reconocido: '+cmd+'. Escribe help.','error');
+    }
+  }
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    if (loading) return;
+    const value = input.value;
+    if (!value.trim()) return;
+    run(value);
+    input.value='';
+    input.focus();
+  });
+  function boot() {
+    const frames = ['[          ]','[/         ]','[--        ]','[\\         ]','[|         ]','[/         ]','[==========]'];
+    line('NULL-NUMBER TERMINAL v1.0');
+    line(':3');
+    line('Inicializando sistema...');
+    const status = document.createElement('div');
+    output.appendChild(status);
+    let frame = 0;
+    const timer = setInterval(() => {
+      status.textContent = 'Cargando '+frames[frame++];
+      if (frame>=frames.length) {
+        clearInterval(timer);
+        status.textContent='Cargando [==========] OK';
+        line('');
+        line('Bienvenido a NULL-NUMBER.');
+        line('Adivina el número secreto del 1 al 100.');
+        line('');
+        line('Escribe help para ver los comandos.');
+        line('Escribe start para comenzar.');
+        loading=false;
+        input.focus();
+      }
+    },75);
+  }
+  boot();
+})();
+</script>
+</body>
+</html>
